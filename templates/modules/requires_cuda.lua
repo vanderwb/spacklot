@@ -2,7 +2,7 @@
 {% block autoloads %}
 
 -- Require CUDA module
-prereq("cuda")
+depends_on("cuda")
 
 {{ super() }}
 {% endblock %}

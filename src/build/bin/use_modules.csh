@@ -4,7 +4,7 @@
 #   build (default) or public modules
 #
 #   Author:         Brian Vanderwende
-#   Last Revised:   09:27, 10 Nov 2026
+#   Last Revised:   21:25, 28 Dec 2026
 #   
 
 set sourced = ($_)
@@ -84,12 +84,12 @@ if ( $env_type == "isolated" ) then
             unsetenv MODULEPATH MODULEPATH_ROOT
         endif
     endif
-else if ( `alias clearMT` != "" ) then
-    module --force purge
-    clearMT
+else if ( `alias clearLmod` != "" ) then
+    clearLmod -q
 endif
 
 # Init the new modules into your environment
+unsetenv __INIT_MODULEPATH __INIT_DEFAULT_MODULES
 source $mod_init
 env > $reset_tmpdir/post
 

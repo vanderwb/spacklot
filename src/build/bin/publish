@@ -10,7 +10,7 @@
 #           shell script. So we must activate in the script!
 #
 #   Author:         Brian Vanderwende
-#   Last Revised:   09:26, 18 Nov 2026
+#   Last Revised:   22:12, 28 Dec 2026
 #
 
 
@@ -166,6 +166,19 @@ access_level=$access_level
 EOF
 }
 
+function repo_error {
+>&2 cat << EOF
+
+Error:  Uncommitted package changes detected in the deployment's $1 repo.
+        Publishing a build from an uncommitted package recipe reduces
+        reproducibility and is not allowed. The following files must be
+        committed:
+
+$spack_test
+
+EOF
+}
+
 function commit_error {
 >&2 cat << EOF
 Error:  You must provide a commit message as the only argument to this
@@ -215,6 +228,13 @@ function env_diff {
             fi
         fi
     done
+
+    # Check if modulepath ordering has changed
+    if [[ -f $SPACKLOT_ENV_BUILD/.changes/module_order ]]; then
+        tsecho "Module order changed to ${GCOL}${SPACKLOT_MODULE_ORDER:-ascending}${DCOL}"
+        rm -f $SPACKLOT_ENV_BUILD/.changes/module_order
+        ((changes_detected+=4))
+    fi
 
     return $changes_detected
 }
@@ -333,37 +353,29 @@ EOF
 exit 1
 fi
 
-tsecho "Checking Spack package repo for uncommitted changes"
-package_root=$(spack repo list | grep builtin | awk '{print $NF}')
-
-if [[ $(stat -c '%U' $package_root) != $my_user ]]; then
-    if [[ $my_user != $SPACKLOT_PRODUCTION_USER ]]; then
-        tsecho " >> Package repo not owned by $my_user, but you are not $SPACKLOT_PRODUCTION_USER so will proceed"
+while read repo_name repo_path; do
+    tsecho "Checking Spack package repo for uncommitted changes (${PCOL}${repo_name}$DCOL)"
+    
+    if [[ $(stat -c '%U' $repo_path) != $my_user ]]; then
+        if [[ $my_user != $SPACKLOT_PRODUCTION_USER ]]; then
+            tsecho " >> Package repo not owned by $my_user, but you are not $SPACKLOT_PRODUCTION_USER so will proceed"
+        else
+            tsecho "Error: Package repo is not owned by $SPACKLOT_PRODUCTION_USER; cannot inspect!"
+            exit 1
+        fi
     else
-        tsecho "Error: Package repo is not owned by $SPACKLOT_PRODUCTION_USER; cannot inspect!"
-        exit 1
+        spack_test=$(cd $repo_path; git status --porcelain | grep repos/spack_repo/$repo_name || true)
     fi
-else
-    spack_test=$(cd $package_root; git status --porcelain | grep repos/spack_repo/builtin || true)
-fi
 
-if [[ -n $spack_test ]]; then
-if [[ $SPACKLOT_DEPLOYMENT_TYPE == production ]]; then
->&2 cat << EOF
-
-Error:  Uncommitted package changes detected in the deployment's builtin repo.
-        Publishing a build from an uncommitted package recipe reduces
-        reproducibility and is not allowed. The following files must be
-        committed:
-
-$spack_test
-
-EOF
-exit 1
-else
-tsecho " >> CHANGES DETECTED, but allowing as this isn't a production deployment"
-fi
-fi
+    if [[ -n $spack_test ]]; then
+        if [[ $SPACKLOT_DEPLOYMENT_TYPE == production ]]; then
+            repo_error $repo_name
+            exit 1
+        else
+            tsecho " >> CHANGES DETECTED, but allowing as this isn't a production deployment"
+        fi
+    fi
+done <<< $(spack repo list | awk '{ print $2" "$4}')
 
 # Make sure build cache is up to date
 if [[ $SPACKLOT_PAD_LENGTH != 0 ]]; then
@@ -556,7 +568,10 @@ while read spec; do
 done < <(sed -n '/^  specs:/,/^[^-]*$/p' $SPACK_ENV/spack.yaml | grep - | sed 's/^[ -]*//' | tac)
 
 # If there are new packages, install sequentially to improve determinism
-new_pkgs=$(grep -xv -f <(sed -n '/^  specs:/,/^[^-]*$/p' spack.yaml | grep -) <(sed -n '/^  specs:/,/^[^-]*$/p' $SPACKLOT_ENV_BUILD/spack.yaml | grep -) || [[ $? == 1 ]])
+new_pkgs=$(command diff --new-line-format="%L" --old-line-format="" --unchanged-line-format=""  \
+            <(sed -n '/^  specs:/,/^[^-]*$/p' spack.yaml | grep -)                              \
+            <(sed -n '/^  specs:/,/^[^-]*$/p' $SPACKLOT_ENV_BUILD/spack.yaml | grep -)          \
+            || [[ $? == 1 ]])
 
 if [[ -n $new_pkgs ]]; then
     tsecho "Creating manifest and installing cached packages"
@@ -660,6 +675,10 @@ if [[ -d util ]]; then
 fi
 
 if [[ ${SPACKLOT_MODULE_VERSION_TRACKING:-false} == true ]]; then
+    # First, let's make sure we haven't ignored modules in the past
+    sed -i '/modules/d' $SPACKLOT_ENV_PUBLIC/.gitignore
+    git add $SPACKLOT_ENV_PUBLIC/.gitignore
+
     if [[ -n $SPACKLOT_ROOT_MODULES ]]; then
         env_dir=environment/$SPACKLOT_MODULE_ENVIRONMENT_NAME
         env_file=$env_dir/${SPACKLOT_CLUSTER_VERSION}.lua
@@ -667,6 +686,9 @@ if [[ ${SPACKLOT_MODULE_VERSION_TRACKING:-false} == true ]]; then
         mkdir -p modules/$env_dir
         rsync -a --delete $SPACKLOT_ROOT_MODULES/$SPACKLOT_CLUSTER_VERSION/ modules/$SPACKLOT_CLUSTER_VERSION
         cp $SPACKLOT_ROOT_MODULES/$env_file modules/$env_file
+
+        # We need to filter out the datestamp to avoid change spam
+        find modules -name "*.lua" -exec sed -i '2d' {} \;
         git add modules
     fi
 fi

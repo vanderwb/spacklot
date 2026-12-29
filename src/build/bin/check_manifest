@@ -5,7 +5,7 @@
 #   Packages that do not rely on a specified version are ignored.
 #
 #   Author:         Brian Vanderwende
-#   Last Revised:   19:33, 23 Nov 2026
+#   Last Revised:   20:04, 23 Nov 2026
 #
 
 function usage {
@@ -50,7 +50,7 @@ tsecho "Processing manifest file"
 tsecho " >> ${manifest:=$SPACK_ENV/packages.cfg}"
 
 printf "\n | %-25s | %15s | %15s | %15s |\n" "Spec Name" "Current" "Latest" "Preferred"
-echo "-----------------------------------------------------------------------------------"
+echo " -----------------------------------------------------------------------------------"
 
 while read entry; do
     if [[ $entry == \#* ]]; then

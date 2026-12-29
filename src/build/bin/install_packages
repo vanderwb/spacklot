@@ -8,7 +8,7 @@
 #           and any other packages that need it
 #
 #   Author:         Brian Vanderwende
-#   Last Revised:   19:32, 22 Nov 2026
+#   Last Revised:   15:47, 17 Dec 2026
 #
 
 
@@ -832,7 +832,7 @@ function check_spec {
                     set -e
 
                     if [[ $SPACKLOT_SPACK_API_VERSION -ge 1 ]]; then
-                        spec_hash=$(head -1 <<< "$spack_spec_out" | awk '{print $2}')
+                        spec_hash=$(sed -n '/..*\[.*/p' <<< "$spack_spec_out" | head -1 | awk '{print $2}')
                     else
                         spec_hash=$(grep -A2 ^Concretized <<< "$spack_spec_out" | tail -n1 | awk '{print $2}')
                     fi
@@ -1021,20 +1021,25 @@ function clear_added_specs {
     fi
 }
 
-function install_specs {
+function set_cache_usage {
     if [[ ${active_config[cache]} == no ]]; then
-        spec_build_cmd="${build_cmd} --use-buildcache never"
+        spec_build_cmd="$spec_build_cmd --use-buildcache never"
+    elif [[ $1 == bypass ]] && [[ -z ${active_config[match]} ]]; then
+        tsecho " >> Bypassing build cache to ensure build stage exists"
+        spec_build_cmd="$spec_build_cmd --use-buildcache never"
     elif [[ ${active_config[cache]} == dep* ]]; then
         if [[ $prefer_cache == yes ]]; then
-            spec_build_cmd="${build_cmd} --use-buildcache package:never,dependencies:only"
+            spec_build_cmd="$spec_build_cmd --use-buildcache package:never,dependencies:only"
         else
-            spec_build_cmd="${build_cmd} --use-buildcache package:never,dependencies:auto"
+            spec_build_cmd="$spec_build_cmd --use-buildcache package:never,dependencies:auto"
         fi
     elif [[ $prefer_cache == yes ]]; then
-        spec_build_cmd="$build_cmd --use-buildcache only"
-    else
-        spec_build_cmd="$build_cmd"
+        spec_build_cmd="$spec_build_cmd --use-buildcache only"
     fi
+}
+
+function install_specs {
+    spec_build_cmd="$build_cmd -j ${active_config[maxjobs]:-${build_jobs:-1}}"
 
     if [[ ${active_config[trust]:-no} == yes ]]; then
         spec_build_cmd="$spec_build_cmd --no-checksum --deprecated"
@@ -1042,14 +1047,16 @@ function install_specs {
 
     if [[ ${active_config[source]} == source ]]; then
         spec_build_cmd="$spec_build_cmd --keep-stage"
+        set_cache_usage bypass
     elif [[ ${active_config[source]} == install ]]; then
         spec_build_cmd="$spec_build_cmd --source"
+        set_cache_usage bypass
     elif [[ ${active_config[source]:-no} != no ]]; then
         tsecho "Error: Unknown source option (${active_config[source]}). Valid = source, install, no"
         exit 1
+    else
+        set_cache_usage
     fi
-
-    spec_build_cmd="$spec_build_cmd -j ${active_config[maxjobs]:-${build_jobs:-1}}"
 
     # Install the package and view pertinent log information
     build_steps="$spec_build_cmd"

@@ -4,7 +4,7 @@
 #   subdirectory of the build environment.
 #
 #   Author:         Brian Vanderwende
-#   Last Revised:   19:54, 10 Nov 2026
+#   Last Revised:   16:54, 15 Dec 2026
 #
 
 function usage {
@@ -117,6 +117,8 @@ if [[ ${skip_execution:-false} != true ]]; then
                 rm -f $SPACKLOT_ENV_BUILD/templates/modules/default.lua
                 ln -s $SPACKLOT_ENV_BUILD/templates/modules/${SPACKLOT_MODULE_ORDER:-ascending}.lua  \
                     $SPACKLOT_ENV_BUILD/templates/modules/default.lua
+                mkdir -p $SPACKLOT_ENV_BUILD/.changes
+                touch $SPACKLOT_ENV_BUILD/.changes/module_order
                 regen_modules=true
             fi
         fi
